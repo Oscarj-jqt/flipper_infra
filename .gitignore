@@ -16,6 +16,9 @@ override.tf.json
 *_override.tf.json
 crash.log
 
+# Kubernetes
+k8s/secret.yaml
+
 # Secrets & credentials
 *.pem
 *.key
