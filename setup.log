@@ -1,0 +1,13 @@
+
+[1m=============================[0m
+[1m   Flipper — Setup local     [0m
+[1m=============================[0m
+  Environnement : [1mdev[0m
+
+[0;34m[INFO][0m  OS détecté : macos 
+
+[1m==>[0m Vérification et installation des prérequis
+[0;32m[OK][0m    docker déjà installé (/usr/local/bin/docker)
+[0;32m[OK][0m    terraform déjà installé (/opt/homebrew/bin/terraform)
+[0;32m[OK][0m    kubectl déjà installé (/opt/homebrew/bin/kubectl)
+[0;32m[OK][0m    kind déjà installé (/opt/homebrew/bin/kind)

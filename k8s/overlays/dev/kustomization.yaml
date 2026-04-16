@@ -1,0 +1,31 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+# Remplace les images GHCR par les images buildées localement
+images:
+  - name: ghcr.io/fouuuadi/flipper-backend
+    newName: flipper-backend
+    newTag: dev
+  - name: ghcr.io/fouuuadi/flipper-frontend
+    newName: flipper-frontend
+    newTag: dev
+
+# Force Kubernetes à ne pas chercher l'image sur un registry distant
+patches:
+  - patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never
+    target:
+      kind: Deployment
+      name: backend
+  - patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never
+    target:
+      kind: Deployment
+      name: frontend
