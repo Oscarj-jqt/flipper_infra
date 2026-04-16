@@ -1,0 +1,66 @@
+flowchart TD
+    subgraph DEV["Développeur"]
+        push["git push"]
+    end
+
+    subgraph BACK["Flipper_back (GitHub)"]
+        ci["CI\nlint ruff + pytest + docker build"]
+        build["Build & Push\nbuild → scan Trivy → push GHCR"]
+        center_back["update-center\nmaj submodule back"]
+    end
+
+    subgraph INFRA["Flipper_infra (GitHub)"]
+        tf["terraform/\nversions + variables + main + outputs"]
+        k8s["k8s/\nnamespace + deployment + service + gateway + httproute"]
+        center_infra["update-center\nmaj submodule infra"]
+    end
+
+    subgraph GHCR["GitHub Container Registry"]
+        img_back["ghcr.io/fouuuadi/flipper-backend:latest"]
+        img_front["ghcr.io/fouuuadi/flipper-frontend:latest"]
+    end
+
+    subgraph CLUSTER["Cluster K8s - namespace flipper"]
+        ns["namespace: flipper"]
+        dep_back["Deployment backend\n1 replica"]
+        dep_front["Deployment frontend\n1 replica"]
+        dep_mysql["Deployment mysql\n1 replica"]
+        svc_back["Service backend-service\nClusterIP :8000"]
+        svc_front["Service frontend-service\nClusterIP :3000"]
+        svc_mysql["Service mysql-service\nClusterIP :3306"]
+        gateway["Gateway nginx\nflipper.local :80"]
+        httproute["HTTPRoute\n/api → backend\n/ → frontend"]
+        cm["ConfigMap flipper-config"]
+        secret["Secret flipper-secret"]
+    end
+
+    subgraph CENTER["Flipper_Center"]
+        submodules["submodules\nback / front / infra / docs"]
+    end
+
+    push --> ci
+    ci -->|merge sur main| build
+    build --> img_back
+    build --> center_back
+    center_back --> submodules
+
+    img_back --> dep_back
+    img_front --> dep_front
+
+    tf -->|terraform apply| CLUSTER
+    k8s -->|ArgoCD sync| CLUSTER
+    center_infra --> submodules
+
+    ns --> dep_back
+    ns --> dep_front
+    ns --> dep_mysql
+    dep_back --> svc_back
+    dep_front --> svc_front
+    dep_mysql --> svc_mysql
+    svc_back --> httproute
+    svc_front --> httproute
+    httproute --> gateway
+    cm --> dep_back
+    cm --> dep_front
+    secret --> dep_back
+    secret --> dep_mysql

@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flipper-config
+  namespace: flipper
+data:
+  # App
+  APP_PORT: "8080"
+  ENV: "development"
+
+  # MySQL
+  MYSQL_PORT: "3306"
+  MYSQL_DATABASE: "flipper"
+  MYSQL_USER: "flipper_user"
+
+  # DSN backend
+  DB_HOST: "mysql-service"
+  DB_PORT: "3306"
+  DB_NAME: "flipper"
+  DB_USER: "flipper_user"
+
+  # phpMyAdmin
+  PHPMYADMIN_PORT: "8081"
