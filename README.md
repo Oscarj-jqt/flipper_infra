@@ -10,85 +10,52 @@ Provisionne et déploie tous les services via Terraform + Kubernetes + ArgoCD.
 | Couche | Outil | Rôle |
 |---|---|---|
 | Cluster | Terraform + Kind | Crée le cluster K8s en local |
-| Services | Kubernetes | Déploie backend, frontend, MySQL |
+| Services | Kubernetes + Kustomize | Déploie backend, frontend, MySQL |
 | Routing | Gateway API + Nginx | Expose les services sur `flipper.local` |
 | GitOps | ArgoCD | Synchronise le cluster avec ce repo |
 
 ---
 
-## Prérequis
+## Démarrage rapide
 
-- [Docker](https://www.docker.com/)
-- [Terraform](https://developer.hashicorp.com/terraform/install)
-- [kubectl](https://kubernetes.io/docs/tasks/tools/)
-- [Kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installation)
+> Le script installe automatiquement tous les outils manquants (Docker, Terraform, kubectl, Kind).
+> Plateformes supportées : **macOS**, **Linux** (Ubuntu/Debian, Fedora, Arch), **Windows WSL2**
+
+```bash
+# Cloner le repo
+git clone https://github.com/fouuuadi/Flipper_infra.git
+cd Flipper_infra
+
+# Lancer en dev (images locales)
+./scripts/setup.sh dev
+
+# Lancer en prod (images GHCR depuis main)
+./scripts/setup.sh prod
+```
+
+Puis ouvrir [http://flipper.local](http://flipper.local).
 
 ---
 
-## Setup complet
+## Environnements
 
-### 1. Créer le cluster Kind
+| Commande | Images | Usage |
+|---|---|---|
+| `./scripts/setup.sh dev` | Images buildées localement via `kind load` | Développement local |
+| `./scripts/setup.sh prod` | `ghcr.io/fouuuadi/flipper-*:latest` depuis GHCR | Staging / validation |
 
-```bash
-terraform init
-terraform plan
-terraform apply
-```
-
-### 2. Installer Gateway API (CRDs)
+### Workflow dev (charger une image locale)
 
 ```bash
-kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.2.0/standard-install.yaml
+# Dans le repo backend ou frontend
+docker build -t flipper-backend:dev .
+
+# Charger dans Kind
+kind load docker-image flipper-backend:dev --name flipper-local
+
+# Redémarrer le pod pour qu'il prenne la nouvelle image
+kubectl rollout restart deployment/backend -n flipper
 ```
-
-### 3. Installer Nginx Gateway Fabric (contrôleur)
-
-```bash
-kubectl apply -f https://raw.githubusercontent.com/nginxinc/nginx-gateway-fabric/v1.4.0/deploy/default/deploy.yaml
-```
-
-Vérifier que le contrôleur tourne :
-
-```bash
-kubectl get pods -n nginx-gateway
-```
-
-### 4. Créer le secret (à partir de l'exemple)
-
-```bash
-cp k8s/secret.yaml.example k8s/secret.yaml
-# Remplir les valeurs dans k8s/secret.yaml
-kubectl apply -f k8s/secret.yaml
-```
-
-### 5. Déployer les manifests Kubernetes
-
-```bash
-kubectl apply -f k8s/namespace.yaml
-kubectl apply -f k8s/configmap.yaml
-kubectl apply -f k8s/deployment.yaml
-kubectl apply -f k8s/service.yaml
-kubectl apply -f k8s/gateway.yaml
-kubectl apply -f k8s/httproute.yaml
-```
-
-### 6. Vérifier le déploiement
-
-```bash
-kubectl get all -n flipper
-kubectl get gateway -n flipper
-kubectl get httproute -n flipper
-```
-
-### 7. Accéder à l'application
-
-Ajouter `flipper.local` dans `/etc/hosts` :
-
-```bash
-echo "127.0.0.1 flipper.local" | sudo tee -a /etc/hosts
-```
-
-Puis ouvrir `http://flipper.local` dans le navigateur.
 
 ---
 
@@ -97,15 +64,15 @@ Puis ouvrir `http://flipper.local` dans le navigateur.
 ```
 terraform/          → Provisioning du cluster K8s (Kind local)
 k8s/
-  ├── namespace.yaml
-  ├── configmap.yaml
-  ├── secret.yaml.example
-  ├── deployment.yaml
-  ├── service.yaml
-  ├── gateway.yaml       → GatewayClass + Gateway (remplace Ingress)
-  └── httproute.yaml     → Règles de routing HTTP
+  base/             → Manifests communs (namespace, deployments, services, gateway)
+  overlays/
+    dev/            → Patch images locales + imagePullPolicy: Never
+    prod/           → Patch images GHCR latest
+scripts/
+  setup.sh          → Script de démarrage automatique
 argocd/             → Configuration ArgoCD (GitOps)
 .github/workflows/  → CI + update submodule
+docs/cours/         → Notes d'apprentissage
 ```
 
 ---
@@ -115,3 +82,11 @@ argocd/             → Configuration ArgoCD (GitOps)
 ```bash
 terraform destroy
 ```
+
+---
+
+## Prérequis Windows
+
+Sur Windows, utilise **WSL2** (Windows Subsystem for Linux) :
+- [Installer WSL2](https://docs.microsoft.com/fr-fr/windows/wsl/install)
+- Puis lance le script depuis un terminal WSL

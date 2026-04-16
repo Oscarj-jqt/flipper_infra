@@ -18,6 +18,7 @@ crash.log
 
 # Kubernetes
 k8s/secret.yaml
+k8s/base/secret.yaml
 
 # Secrets & credentials
 *.pem
