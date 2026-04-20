@@ -14,6 +14,12 @@ spec:
         - path:
             type: PathPrefix
             value: /api
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
       backendRefs:
         - name: backend-service
           port: 8080
@@ -23,4 +29,4 @@ spec:
             value: /
       backendRefs:
         - name: frontend-service
-          port: 3000
+          port: 8080
