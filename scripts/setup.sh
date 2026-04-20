@@ -458,6 +458,36 @@ deploy_manifests() {
 }
 
 # -----------------------------------------------------------------------------
+# NodePort fixe pour la Gateway (port 80 via extraPortMappings Kind)
+# -----------------------------------------------------------------------------
+patch_gateway_nodeport() {
+  log_step "Configuration du NodePort 32080 sur flipper-gateway-nginx"
+
+  log_info "Attente que le service flipper-gateway-nginx existe..."
+  local retries=0
+  until kubectl get svc flipper-gateway-nginx -n flipper &>/dev/null; do
+    sleep 2
+    retries=$((retries + 1))
+    if [[ $retries -ge 30 ]]; then
+      log_error "Timeout : service flipper-gateway-nginx introuvable après 60s"
+    fi
+  done
+
+  local current_nodeport
+  current_nodeport=$(kubectl get svc flipper-gateway-nginx -n flipper -o jsonpath='{.spec.ports[0].nodePort}')
+  if [[ "$current_nodeport" == "32080" ]]; then
+    log_success "NodePort 32080 déjà configuré"
+    return
+  fi
+
+  log_info "Patch du service flipper-gateway-nginx → nodePort 32080..."
+  kubectl patch svc flipper-gateway-nginx -n flipper \
+    --type='json' \
+    -p='[{"op":"replace","path":"/spec/ports/0/nodePort","value":32080}]'
+  log_success "NodePort 32080 configuré — http://flipper.local opérationnel"
+}
+
+# -----------------------------------------------------------------------------
 # /etc/hosts
 # -----------------------------------------------------------------------------
 setup_hosts() {
@@ -469,6 +499,33 @@ setup_hosts() {
     log_info "Ajout de flipper.local dans /etc/hosts (sudo requis)..."
     echo "127.0.0.1 flipper.local" | sudo tee -a /etc/hosts > /dev/null
     log_success "flipper.local ajouté"
+  fi
+}
+
+# -----------------------------------------------------------------------------
+# Port-forward en arrière-plan (Mac / WSL2 / Linux)
+# -----------------------------------------------------------------------------
+setup_port_forward() {
+  log_step "Port-forward flipper-gateway-nginx → port 8080"
+
+  # Tuer uniquement un éventuel kubectl port-forward existant (jamais Docker Desktop)
+  pkill -f "kubectl port-forward svc/flipper-gateway-nginx" 2>/dev/null || true
+  sleep 1
+
+  log_info "Attente que le pod flipper-gateway-nginx soit prêt..."
+  kubectl wait --namespace flipper \
+    --for=condition=ready pod \
+    --selector=app.kubernetes.io/instance=flipper-gateway \
+    --timeout=120s 2>/dev/null || true
+
+  nohup kubectl port-forward svc/flipper-gateway-nginx 8080:80 -n flipper > /tmp/flipper-pf.log 2>&1 &
+  disown
+
+  sleep 2
+  if lsof -ti :8080 -sTCP:LISTEN &>/dev/null 2>/dev/null || ss -tlnp 2>/dev/null | grep -q :8080; then
+    log_success "Port-forward actif sur le port 8080"
+  else
+    log_warn "Port-forward peut-être pas encore prêt — vérifie /tmp/flipper-pf.log si flipper.local:8080 ne répond pas"
   fi
 }
 
@@ -492,8 +549,9 @@ check_status() {
 
   echo ""
   log_success "Stack Flipper démarrée en mode ${BOLD}${ENV}${NC}"
-  echo -e "  Frontend : ${BOLD}http://flipper.local${NC}"
-  echo -e "  API      : ${BOLD}http://flipper.local/api${NC}"
+  echo -e "  Frontend : ${BOLD}http://flipper.local:8080${NC}"
+  echo -e "  API      : ${BOLD}http://flipper.local:8080/api${NC}"
+  echo -e "  Logs pf  : ${BOLD}tail -f /tmp/flipper-pf.log${NC}"
   echo ""
 }
 
@@ -514,8 +572,10 @@ main() {
   setup_gateway
   setup_secret
   deploy_manifests
+  patch_gateway_nodeport
   load_dev_images
   setup_hosts
+  setup_port_forward
   check_status
 }
 

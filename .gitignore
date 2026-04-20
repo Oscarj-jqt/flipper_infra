@@ -27,6 +27,7 @@ k8s/base/secret.yaml
 *.p12
 kubeconfig
 kubeconfig.*
+terraform/flipper-local-config
 *.env
 .env*
 
@@ -38,3 +39,6 @@ kubeconfig.*
 .vscode/
 *.swp
 *.swo
+
+# Docs personnelles (non versionnées)
+docs/
