@@ -12,6 +12,10 @@
 
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+INFRA_DIR="$(dirname "$SCRIPT_DIR")"
+PROJECT_ROOT="$(dirname "$INFRA_DIR")"
+
 # -----------------------------------------------------------------------------
 # Couleurs
 # -----------------------------------------------------------------------------
@@ -32,11 +36,31 @@ log_step()    { echo -e "\n${BOLD}==>${NC} $*"; }
 # Arguments
 # -----------------------------------------------------------------------------
 ENV="${1:-}"
+shift || true
+AUTO_YES=false
+
+for arg in "$@"; do
+  case "$arg" in
+    -y|--yes|--non-interactive)
+      AUTO_YES=true
+      ;;
+    *)
+      log_error "Option inconnue : $arg"
+      ;;
+  esac
+done
+
+if [[ "${CI:-}" == "true" ]]; then
+  AUTO_YES=true
+fi
+
 if [[ "$ENV" != "dev" && "$ENV" != "prod" ]]; then
-  echo -e "${BOLD}Usage :${NC} $0 <dev|prod>"
+  echo -e "${BOLD}Usage :${NC} $0 <dev|prod> [--yes]"
   echo ""
   echo "  dev   →  images Docker buildées localement (kind load)"
   echo "  prod  →  images depuis GHCR (branche main)"
+  echo ""
+  echo "  --yes / --non-interactive  →  mode non interactif (idéal CI/évaluation)"
   exit 1
 fi
 
@@ -261,7 +285,7 @@ setup_cluster() {
   fi
   log_info "Aucun cluster existant, création en cours..."
 
-  cd terraform/
+  pushd "${INFRA_DIR}/terraform" > /dev/null
   log_info "Etape 1/3 : terraform init (téléchargement des providers, peut prendre 1-2 min)..."
   terraform init -upgrade
   log_info "Etape 1/3 : terraform init terminé."
@@ -273,7 +297,7 @@ setup_cluster() {
   log_info "Etape 3/3 : terraform apply (création du cluster Kind, peut prendre 2-3 min)..."
   terraform apply -auto-approve
   log_info "Etape 3/3 : terraform apply terminé."
-  cd ..
+  popd > /dev/null
 
   log_success "Cluster Kind créé"
 }
@@ -321,12 +345,12 @@ setup_gateway() {
 setup_secret() {
   log_step "Configuration du secret Kubernetes"
 
-  SECRET_FILE="k8s/base/secret.yaml"
-  EXAMPLE_FILE="k8s/base/secret.yaml.example"
+  SECRET_FILE="${INFRA_DIR}/k8s/base/secret.yaml"
+  EXAMPLE_FILE="${INFRA_DIR}/k8s/base/secret.yaml.example"
 
   # S'assurer que le namespace existe avant d'appliquer le secret
   log_info "Création du namespace flipper si nécessaire..."
-  kubectl apply -f k8s/base/namespace.yaml
+  kubectl apply -f "${INFRA_DIR}/k8s/base/namespace.yaml"
 
   if kubectl get secret flipper-secret -n flipper &>/dev/null; then
     log_success "Secret 'flipper-secret' déjà présent dans le cluster"
@@ -335,15 +359,24 @@ setup_secret() {
 
   if [ ! -f "$SECRET_FILE" ]; then
     log_warn "Fichier $SECRET_FILE introuvable."
-    echo ""
-    echo -e "  Copie l'exemple et remplis les valeurs :"
-    echo -e "  ${BOLD}cp $EXAMPLE_FILE $SECRET_FILE${NC}"
-    echo -e "  ${BOLD}# Edite $SECRET_FILE avec tes vraies valeurs (base64)${NC}"
-    echo ""
-    echo -e "  Astuce pour encoder en base64 :"
-    echo -e "  ${BOLD}echo -n 'monpassword' | base64${NC}"
-    echo ""
-    read -r -p "  Appuie sur Entrée une fois le fichier créé..." _
+    if [ ! -f "$EXAMPLE_FILE" ]; then
+      log_error "Fichier exemple introuvable : $EXAMPLE_FILE"
+    fi
+
+    if [[ "$AUTO_YES" == "true" ]]; then
+      cp "$EXAMPLE_FILE" "$SECRET_FILE"
+      log_warn "Mode non interactif : secret.yaml généré depuis secret.yaml.example (valeurs de démo)."
+    else
+      echo ""
+      echo -e "  Copie l'exemple et remplis les valeurs :"
+      echo -e "  ${BOLD}cp $EXAMPLE_FILE $SECRET_FILE${NC}"
+      echo -e "  ${BOLD}# Edite $SECRET_FILE avec tes vraies valeurs (base64)${NC}"
+      echo ""
+      echo -e "  Astuce pour encoder en base64 :"
+      echo -e "  ${BOLD}echo -n 'monpassword' | base64${NC}"
+      echo ""
+      read -r -p "  Appuie sur Entrée une fois le fichier créé..." _
+    fi
   fi
 
   kubectl apply -f "$SECRET_FILE"
@@ -366,46 +399,66 @@ load_dev_images() {
 
   # Auto-détection du backend
   BACKEND_PATH=""
-  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  REPO_ROOT="$(dirname "$SCRIPT_DIR")"
   for candidate in \
-    "$REPO_ROOT/../Flipper_back" \
-    "$REPO_ROOT/../flipper-back" \
-    "$REPO_ROOT/../flipper_back" \
-    "$REPO_ROOT/../backend"; do
+    "$PROJECT_ROOT/back" \
+    "$PROJECT_ROOT/backend" \
+    "$PROJECT_ROOT/../Flipper_back" \
+    "$PROJECT_ROOT/../flipper-back" \
+    "$PROJECT_ROOT/../flipper_back" \
+    "$PROJECT_ROOT/../backend"; do
     if [[ -f "$candidate/Dockerfile" ]]; then
       candidate="$(cd "$candidate" && pwd)"
-      echo -e "  Backend trouvé : ${GREEN}$candidate${NC}"
-      read -r -p "  Utiliser ce dossier ? [O/n] : " confirm
-      if [[ "$confirm" != "n" && "$confirm" != "N" ]]; then
+      if [[ "$AUTO_YES" == "true" ]]; then
+        log_info "Backend auto-détecté : $candidate"
         BACKEND_PATH="$candidate"
+      else
+        echo -e "  Backend trouvé : ${GREEN}$candidate${NC}"
+        read -r -p "  Utiliser ce dossier ? [O/n] : " confirm
+        if [[ "$confirm" != "n" && "$confirm" != "N" ]]; then
+          BACKEND_PATH="$candidate"
+        fi
       fi
       break
     fi
   done
   if [[ -z "$BACKEND_PATH" ]]; then
-    read -r -p "  Chemin vers le repo backend  (laisser vide pour skipper) : " BACKEND_PATH
+    if [[ "$AUTO_YES" == "true" ]]; then
+      log_warn "Aucun backend auto-détecté — backend skippé."
+    else
+      read -r -p "  Chemin vers le repo backend  (laisser vide pour skipper) : " BACKEND_PATH
+    fi
   fi
 
   # Auto-détection du frontend
   FRONTEND_PATH=""
   for candidate in \
-    "$REPO_ROOT/../Flipper_front" \
-    "$REPO_ROOT/../flipper-front" \
-    "$REPO_ROOT/../flipper_front" \
-    "$REPO_ROOT/../frontend"; do
+    "$PROJECT_ROOT/front" \
+    "$PROJECT_ROOT/frontend" \
+    "$PROJECT_ROOT/../Flipper_front" \
+    "$PROJECT_ROOT/../flipper-front" \
+    "$PROJECT_ROOT/../flipper_front" \
+    "$PROJECT_ROOT/../frontend"; do
     if [[ -f "$candidate/Dockerfile" ]]; then
       candidate="$(cd "$candidate" && pwd)"
-      echo -e "  Frontend trouvé : ${GREEN}$candidate${NC}"
-      read -r -p "  Utiliser ce dossier ? [O/n] : " confirm
-      if [[ "$confirm" != "n" && "$confirm" != "N" ]]; then
+      if [[ "$AUTO_YES" == "true" ]]; then
+        log_info "Frontend auto-détecté : $candidate"
         FRONTEND_PATH="$candidate"
+      else
+        echo -e "  Frontend trouvé : ${GREEN}$candidate${NC}"
+        read -r -p "  Utiliser ce dossier ? [O/n] : " confirm
+        if [[ "$confirm" != "n" && "$confirm" != "N" ]]; then
+          FRONTEND_PATH="$candidate"
+        fi
       fi
       break
     fi
   done
   if [[ -z "$FRONTEND_PATH" ]]; then
-    read -r -p "  Chemin vers le repo frontend (laisser vide pour skipper) : " FRONTEND_PATH
+    if [[ "$AUTO_YES" == "true" ]]; then
+      log_warn "Aucun frontend auto-détecté — frontend skippé."
+    else
+      read -r -p "  Chemin vers le repo frontend (laisser vide pour skipper) : " FRONTEND_PATH
+    fi
   fi
 
   # Backend
@@ -453,7 +506,7 @@ deploy_manifests() {
   log_step "Déploiement des manifests Kubernetes (overlay: ${ENV})"
 
   log_info "Application de k8s/overlays/${ENV}..."
-  kubectl apply -k "k8s/overlays/${ENV}"
+  kubectl apply -k "${INFRA_DIR}/k8s/overlays/${ENV}"
   log_success "Manifests appliqués (overlay: ${ENV})"
 }
 
@@ -535,6 +588,12 @@ setup_port_forward() {
 check_status() {
   log_step "Vérification de l'état du cluster"
 
+  log_info "Attente que tous les pods soient prêts (max 120s)..."
+  kubectl wait --namespace flipper \
+    --for=condition=ready pod \
+    --all \
+    --timeout=120s
+
   echo ""
   log_info "Pods :"
   kubectl get pods -n flipper
@@ -564,6 +623,9 @@ main() {
   echo -e "${BOLD}   Flipper — Setup local     ${NC}"
   echo -e "${BOLD}=============================${NC}"
   echo -e "  Environnement : ${BOLD}${ENV}${NC}"
+  if [[ "$AUTO_YES" == "true" ]]; then
+    echo -e "  Mode          : ${BOLD}non interactif${NC}"
+  fi
   echo ""
 
   detect_os
