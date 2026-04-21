@@ -102,6 +102,15 @@ detect_os() {
 # -----------------------------------------------------------------------------
 # Installation des outils
 # -----------------------------------------------------------------------------
+check_xcode_clt() {
+  if ! xcode-select -p &>/dev/null; then
+    log_error "Xcode Command Line Tools manquants.
+  Lance cette commande puis relance le script :
+  ${BOLD}xcode-select --install${NC}"
+  fi
+  log_success "Xcode Command Line Tools présents"
+}
+
 install_homebrew() {
   if ! command -v brew &>/dev/null; then
     log_info "Installation de Homebrew..."
@@ -192,6 +201,7 @@ install_prerequisites() {
 
   case "$OS" in
     macos)
+      check_xcode_clt
       install_homebrew
       install_tool_macos "docker"  "docker"
       # Terraform via le tap officiel HashiCorp (migré depuis homebrew/cask)
