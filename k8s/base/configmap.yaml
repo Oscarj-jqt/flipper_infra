@@ -21,3 +21,4 @@ data:
 
   # phpMyAdmin
   PHPMYADMIN_PORT: "8081"
+  PMA_ABSOLUTE_URI: "http://localhost:8080/phpmyadmin/"
