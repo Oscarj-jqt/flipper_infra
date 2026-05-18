@@ -33,6 +33,7 @@ terraform/flipper-local-config
 
 # Claude Code
 .claude/
+CLAUDE.local.md
 
 # Editor
 .idea/
