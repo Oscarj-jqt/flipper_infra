@@ -6,5 +6,8 @@ resources:
   - configmap.yaml
   - deployment.yaml
   - service.yaml
+  - mysql-statefulset.yaml
+  - phpmyadmin-deployment.yaml
+  - phpmyadmin-service.yaml
   - gateway.yaml
   - httproute.yaml

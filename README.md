@@ -33,7 +33,17 @@ cd Flipper_infra
 ./scripts/setup.sh prod
 ```
 
-Puis ouvrir [http://flipper.local](http://flipper.local).
+Puis ouvrir [http://localhost:8080](http://localhost:8080).
+
+## Services exposés
+
+| Service | URL | Description |
+|---|---|---|
+| Frontend | http://localhost:8080 | Application principale |
+| API backend | http://localhost:8080/api | API FastAPI |
+| phpMyAdmin | http://localhost:8080/phpmyadmin/ | Interface MySQL (login `root` + password du `secret.yaml`) |
+
+> Note : si tu accèdes à phpMyAdmin sans le `/` final, un redirect 301 t'envoie automatiquement vers la bonne URL.
 
 ---
 

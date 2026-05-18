@@ -521,6 +521,31 @@ deploy_manifests() {
 }
 
 # -----------------------------------------------------------------------------
+# Attente MySQL (peut prendre 60-90s la première fois — initialisation DB)
+# -----------------------------------------------------------------------------
+wait_for_mysql() {
+  log_step "Attente de MySQL (initialisation, peut prendre 1-2 min la 1re fois)"
+
+  log_info "Attente que le pod MySQL existe..."
+  local retries=0
+  until kubectl get pod -n flipper -l app=mysql 2>/dev/null | grep -q mysql; do
+    sleep 2
+    retries=$((retries + 1))
+    if [[ $retries -ge 30 ]]; then
+      log_error "Timeout : aucun pod MySQL trouvé après 60s. Vérifie 'kubectl get pods -n flipper'."
+    fi
+  done
+
+  log_info "Attente que MySQL soit prêt (readinessProbe)..."
+  kubectl wait --namespace flipper \
+    --for=condition=ready pod \
+    --selector=app=mysql \
+    --timeout=180s
+
+  log_success "MySQL prêt sur mysql-service:3306"
+}
+
+# -----------------------------------------------------------------------------
 # NodePort fixe pour la Gateway (port 80 via extraPortMappings Kind)
 # -----------------------------------------------------------------------------
 patch_gateway_nodeport() {
@@ -548,21 +573,6 @@ patch_gateway_nodeport() {
     --type='json' \
     -p='[{"op":"replace","path":"/spec/ports/0/nodePort","value":32080}]'
   log_success "NodePort 32080 configuré — http://flipper.local opérationnel"
-}
-
-# -----------------------------------------------------------------------------
-# /etc/hosts
-# -----------------------------------------------------------------------------
-setup_hosts() {
-  log_step "Configuration DNS local (flipper.local)"
-
-  if grep -q "flipper.local" /etc/hosts; then
-    log_success "flipper.local déjà dans /etc/hosts"
-  else
-    log_info "Ajout de flipper.local dans /etc/hosts (sudo requis)..."
-    echo "127.0.0.1 flipper.local" | sudo tee -a /etc/hosts > /dev/null
-    log_success "flipper.local ajouté"
-  fi
 }
 
 # -----------------------------------------------------------------------------
@@ -598,11 +608,11 @@ setup_port_forward() {
 check_status() {
   log_step "Vérification de l'état du cluster"
 
-  log_info "Attente que tous les pods soient prêts (max 120s)..."
+  log_info "Attente que tous les pods soient prêts (max 180s)..."
   kubectl wait --namespace flipper \
     --for=condition=ready pod \
     --all \
-    --timeout=120s
+    --timeout=180s
 
   echo ""
   log_info "Pods :"
@@ -618,9 +628,10 @@ check_status() {
 
   echo ""
   log_success "Stack Flipper démarrée en mode ${BOLD}${ENV}${NC}"
-  echo -e "  Frontend : ${BOLD}http://flipper.local:8080${NC}"
-  echo -e "  API      : ${BOLD}http://flipper.local:8080/api${NC}"
-  echo -e "  Logs pf  : ${BOLD}tail -f /tmp/flipper-pf.log${NC}"
+  echo -e "  Frontend   : ${BOLD}http://localhost:8080${NC}"
+  echo -e "  API        : ${BOLD}http://localhost:8080/api${NC}"
+  echo -e "  phpMyAdmin : ${BOLD}http://localhost:8080/phpmyadmin${NC}"
+  echo -e "  Logs pf    : ${BOLD}tail -f /tmp/flipper-pf.log${NC}"
   echo ""
 }
 
@@ -644,9 +655,9 @@ main() {
   setup_gateway
   setup_secret
   deploy_manifests
+  wait_for_mysql
   patch_gateway_nodeport
   load_dev_images
-  setup_hosts
   setup_port_forward
   check_status
 }
