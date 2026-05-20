@@ -50,10 +50,3 @@ spec:
       backendRefs:
         - name: phpmyadmin-service
           port: 8081
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /
-      backendRefs:
-        - name: frontend-service
-          port: 8080

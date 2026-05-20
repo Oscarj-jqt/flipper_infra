@@ -34,23 +34,85 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: frontend
+  name: frontend-playfield
   namespace: flipper
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: frontend
+      app: frontend-playfield
   template:
     metadata:
       labels:
-        app: frontend
+        app: frontend-playfield
     spec:
       containers:
-        - name: frontend
-          image: ghcr.io/fouuuadi/flipper-frontend:latest
+        - name: frontend-playfield
+          image: ghcr.io/fouuuadi/flipper-front-playfield:latest
           ports:
-            - containerPort: 3000
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: flipper-config
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend-backglass
+  namespace: flipper
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend-backglass
+  template:
+    metadata:
+      labels:
+        app: frontend-backglass
+    spec:
+      containers:
+        - name: frontend-backglass
+          image: ghcr.io/fouuuadi/flipper-front-backglass:latest
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: flipper-config
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend-dmd
+  namespace: flipper
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend-dmd
+  template:
+    metadata:
+      labels:
+        app: frontend-dmd
+    spec:
+      containers:
+        - name: frontend-dmd
+          image: ghcr.io/fouuuadi/flipper-front-dmd:latest
+          ports:
+            - containerPort: 8080
           envFrom:
             - configMapRef:
                 name: flipper-config

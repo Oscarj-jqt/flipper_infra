@@ -9,8 +9,14 @@ images:
   - name: ghcr.io/fouuuadi/flipper-backend
     newName: flipper-backend
     newTag: dev
-  - name: ghcr.io/fouuuadi/flipper-frontend
-    newName: flipper-frontend
+  - name: ghcr.io/fouuuadi/flipper-front-playfield
+    newName: flipper-front-playfield
+    newTag: dev
+  - name: ghcr.io/fouuuadi/flipper-front-backglass
+    newName: flipper-front-backglass
+    newTag: dev
+  - name: ghcr.io/fouuuadi/flipper-front-dmd
+    newName: flipper-front-dmd
     newTag: dev
 
 # Force Kubernetes à ne pas chercher l'image sur un registry distant
@@ -28,4 +34,18 @@ patches:
         value: Never
     target:
       kind: Deployment
-      name: frontend
+      name: frontend-playfield
+  - patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never
+    target:
+      kind: Deployment
+      name: frontend-backglass
+  - patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never
+    target:
+      kind: Deployment
+      name: frontend-dmd
