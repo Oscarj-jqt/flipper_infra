@@ -1,0 +1,66 @@
+# =============================================================================
+# docker-compose.yml — orchestration du container outillage Flipper
+# =============================================================================
+# Permet de lancer toute la stack Flipper (cluster Kind + manifests + builds +
+# port-forwards) sans installer Terraform/kubectl/kind localement — seul Docker
+# est requis. Pattern Docker-out-of-Docker via socket monté.
+#
+# Usage (préféré) :
+#   ./flipper.sh up         → démarre toute la stack
+#   ./flipper.sh status     → état du cluster
+#   ./flipper.sh down       → teardown complet
+#
+# Usage brut (sans le wrapper) :
+#   docker compose up -d flipper-setup
+#   docker compose exec flipper-setup ./scripts/setup.sh dev --yes
+#
+# Variables d'environnement (à définir côté host avant `up`) :
+#   FLIPPER_BACKEND_PATH    chemin absolu vers le repo Flipper_back
+#   FLIPPER_FRONTEND_PATH   chemin absolu vers le repo Flipper_front
+# Si vides, les builds backend/frontend seront skippés (pods en ErrImagePull).
+# =============================================================================
+
+services:
+  flipper-setup:
+    image: flipper-setup:dev
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.setup
+    container_name: flipper-setup
+    hostname: flipper-setup
+    init: true
+
+    volumes:
+      # Socket Docker du host (DooD) — permet à kind/docker dans le container
+      # de créer des ressources sur le host.
+      - /var/run/docker.sock:/var/run/docker.sock
+
+      # Le repo Flipper_infra lui-même, en read-write (le setup.sh modifie
+      # /tmp et écrit dans terraform/terraform.tfstate notamment).
+      - .:/work/Flipper_infra
+
+      # Repos voisins (back, front) — optionnels. Si la variable n'est pas
+      # définie côté host, on monte le repo lui-même (le setup.sh détectera
+      # l'absence de Dockerfile et skippera proprement).
+      - ${FLIPPER_BACKEND_PATH:-.}:/work/Flipper_back:ro
+      - ${FLIPPER_FRONTEND_PATH:-.}:/work/Flipper_front:ro
+
+    environment:
+      # Override les paths back/front à des locations fixes dans le container
+      FLIPPER_BACKEND_PATH: /work/Flipper_back
+      FLIPPER_FRONTEND_PATH: /work/Flipper_front
+      # Force le mode non interactif (équivalent au flag --yes)
+      CI: "true"
+
+    ports:
+      # Gateway nginx (API backend + phpMyAdmin)
+      - "8080:8080"
+      # Les 3 fronts
+      - "8081:8081"
+      - "8082:8082"
+      - "8083:8083"
+
+    # Le container reste vivant pour que les port-forwards en background
+    # continuent à tourner. Le wrapper flipper.sh lance setup.sh via
+    # `docker compose exec`.
+    command: ["bash", "-c", "echo '[flipper-setup] container ready'; tail -f /dev/null"]

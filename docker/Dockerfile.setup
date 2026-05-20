@@ -1,0 +1,65 @@
+# syntax=docker/dockerfile:1.7
+# =============================================================================
+# Image outillage Flipper — exécute setup.sh dans un container portable
+# =============================================================================
+# Pattern Docker-out-of-Docker (DooD) : on monte /var/run/docker.sock du host
+# dans le container, donc terraform/kind créent leurs containers SUR LE HOST
+# (pas dans ce container). Cela permet à un dev Win/Linux/Mac de lancer toute
+# la stack sans installer terraform, kubectl, kind localement — seul Docker
+# est requis.
+#
+# Build :
+#   docker build -t flipper-setup:dev -f docker/Dockerfile.setup .
+#
+# Lancer :
+#   Voir docker-compose.yml et flipper.sh à la racine du repo.
+# =============================================================================
+FROM alpine:3.21
+
+ARG TARGETARCH
+ARG TERRAFORM_VERSION=1.9.0
+ARG KIND_VERSION=0.24.0
+ARG KUBECTL_VERSION=v1.31.0
+
+# Outils système (bash car setup.sh utilise des features bash-only)
+# sudo : présent au cas où setup.sh tomberait dans une branche d'installation
+# de prerequisites (en pratique court-circuitée car tous les outils sont déjà
+# installés ci-dessous).
+RUN apk add --no-cache \
+    bash \
+    curl \
+    git \
+    jq \
+    unzip \
+    iproute2 \
+    lsof \
+    procps \
+    sudo \
+    docker-cli \
+    docker-cli-buildx
+
+# Terraform
+RUN ARCH="${TARGETARCH:-amd64}" && \
+    curl -fsSL "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_${ARCH}.zip" -o /tmp/terraform.zip && \
+    unzip -o /tmp/terraform.zip -d /usr/local/bin && \
+    rm /tmp/terraform.zip && \
+    terraform version
+
+# kubectl
+RUN ARCH="${TARGETARCH:-amd64}" && \
+    curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${ARCH}/kubectl" -o /usr/local/bin/kubectl && \
+    chmod +x /usr/local/bin/kubectl && \
+    kubectl version --client
+
+# Kind
+RUN ARCH="${TARGETARCH:-amd64}" && \
+    curl -fsSL "https://kind.sigs.k8s.io/dl/v${KIND_VERSION}/kind-linux-${ARCH}" -o /usr/local/bin/kind && \
+    chmod +x /usr/local/bin/kind && \
+    kind version
+
+# Le repo Flipper_infra sera monté ici en volume (read-write)
+WORKDIR /work/Flipper_infra
+
+# Par défaut on ouvre un shell — le wrapper flipper.sh override avec
+# une commande spécifique (ex: ./scripts/setup.sh dev --yes)
+CMD ["bash"]

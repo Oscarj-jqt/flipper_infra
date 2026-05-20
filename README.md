@@ -18,20 +18,37 @@ Provisionne et déploie tous les services via Terraform + Kubernetes + ArgoCD.
 
 ## Démarrage rapide
 
-> Le script installe automatiquement tous les outils manquants (Docker, Terraform, kubectl, Kind).
-> Plateformes supportées : **macOS**, **Linux** (Ubuntu/Debian, Fedora, Arch), **Windows WSL2**
+Deux modes au choix :
+
+### Mode 1 — **Containerisé** (recommandé, cross-platform)
+
+Seul prérequis : **Docker** (Desktop sur Mac/Windows, ou Docker Engine sur Linux). Tout le reste (Terraform, kubectl, Kind) est embarqué dans un container outillage.
 
 ```bash
-# Cloner le repo
 git clone https://github.com/fouuuadi/Flipper_infra.git
 cd Flipper_infra
 
-# Lancer en dev (images locales)
-./scripts/setup.sh dev
+# Optionnel : indique où sont les repos back/front (sinon builds skippés)
+export FLIPPER_BACKEND_PATH=~/hetic/Flipper_back
+export FLIPPER_FRONTEND_PATH=~/hetic/Flipper_front
 
-# Lancer en prod (images GHCR depuis main)
-./scripts/setup.sh prod
+./flipper.sh up         # démarre toute la stack
+./flipper.sh status     # état des pods et port-forwards
+./flipper.sh down       # teardown complet
 ```
+
+Plateformes : **macOS**, **Linux**, **Windows** (via Git Bash + Docker Desktop / WSL2).
+
+### Mode 2 — **Natif** (avec installation locale des outils)
+
+Le script `setup.sh` installe automatiquement Docker, Terraform, kubectl, Kind si manquants. Plus rapide mais nécessite d'installer la chaîne d'outillage sur ta machine.
+
+```bash
+./scripts/setup.sh dev     # images buildées localement
+./scripts/setup.sh prod    # images GHCR depuis main
+```
+
+Plateformes : **macOS**, **Linux** (Ubuntu/Debian, Fedora, Arch), **Windows WSL2**
 
 Puis ouvrir [http://localhost:8081](http://localhost:8081) (Playfield).
 
@@ -93,11 +110,55 @@ k8s/
     dev/            → Patch images locales + imagePullPolicy: Never
     prod/           → Patch images GHCR latest
 scripts/
-  setup.sh          → Script de démarrage automatique
+  setup.sh          → Script de démarrage natif (installe les outils manquants)
+docker/
+  Dockerfile.setup  → Image outillage (terraform + kubectl + kind) pour mode containerisé
+docker-compose.yml  → Orchestration du container outillage (volumes + ports)
+flipper.sh          → Wrapper user-facing pour le mode containerisé (up/down/status)
 argocd/             → Configuration ArgoCD (GitOps)
 .github/workflows/  → CI + update submodule
 docs/cours/         → Notes d'apprentissage
 ```
+
+## Mode containerisé — comment ça marche ?
+
+Le pattern utilisé est **Docker-out-of-Docker (DooD)** :
+
+```
+┌─ Host (Mac/Linux/Win) ─────────────────────────────────────────┐
+│                                                                │
+│   ./flipper.sh up                                              │
+│        │                                                       │
+│        ▼                                                       │
+│   ┌─ Container flipper-setup ──────────────────────────┐       │
+│   │  - terraform                                       │       │
+│   │  - kubectl                                         │       │
+│   │  - kind                                            │       │
+│   │  - docker-cli (parle au socket host via volume)    │       │
+│   │                                                    │       │
+│   │  → kind create cluster                             │       │
+│   │  → terraform apply                                 │       │
+│   │  → kubectl apply -k k8s/overlays/dev               │       │
+│   │  → docker build (back + 3 fronts)                  │       │
+│   │  → kind load docker-image                          │       │
+│   │  → kubectl port-forward --address 0.0.0.0          │       │
+│   └────────────────────────────────────────────────────┘       │
+│        │                       │                               │
+│        │ /var/run/docker.sock  │ network: kind                 │
+│        ▼                       ▼                               │
+│   ┌─ Cluster Kind (containers sur le host) ────────────┐       │
+│   │  flipper-local-control-plane                       │       │
+│   │  flipper-local-worker                              │       │
+│   └────────────────────────────────────────────────────┘       │
+│                                                                │
+│   Ports publiés 8080-8083 → accessibles via http://localhost   │
+└────────────────────────────────────────────────────────────────┘
+```
+
+**Subtilités** :
+- Le container outillage s'auto-attache au réseau Docker `kind` après création du cluster (sinon kubectl ne peut pas joindre l'API server)
+- Les port-forwards bind sur `0.0.0.0` dans le container (pour être accessibles via les ports publiés)
+- Le container reste vivant (`tail -f /dev/null`) pour ne pas tuer les port-forwards en background
 
 ---
 
