@@ -33,13 +33,17 @@ cd Flipper_infra
 ./scripts/setup.sh prod
 ```
 
-Puis ouvrir [http://localhost:8080](http://localhost:8080).
+Puis ouvrir [http://localhost:8081](http://localhost:8081) (Playfield).
 
 ## Services exposés
 
+Les **3 applications front** (Playfield, Backglass, DMD) sont destinées à tourner sur **3 machines clientes physiques distinctes** lors de la démo HETIC. En local, chacune est exposée sur son propre port pour pouvoir les ouvrir en parallèle dans 3 onglets / fenêtres.
+
 | Service | URL | Description |
 |---|---|---|
-| Frontend | http://localhost:8080 | Application principale |
+| Playfield (3D) | http://localhost:8081 | Application principale (vue de dessus, Three.js) |
+| Backglass | http://localhost:8082 | Écran arrière (animations, scores) |
+| DMD | http://localhost:8083 | Dot-Matrix Display (affichage rétro) |
 | API backend | http://localhost:8080/api | API FastAPI |
 | phpMyAdmin | http://localhost:8080/phpmyadmin/ | Interface MySQL (login `root` + password du `secret.yaml`) |
 
@@ -65,6 +69,16 @@ kind load docker-image flipper-backend:dev --name flipper-local
 
 # Redémarrer le pod pour qu'il prenne la nouvelle image
 kubectl rollout restart deployment/backend -n flipper
+```
+
+### Override des chemins repos (quand Flipper_infra n'est pas dans Flipper_Center)
+
+Par défaut, `setup.sh` cherche les repos `Flipper_back` et `Flipper_front` à côté de `Flipper_infra` (cas standard : tout dans `Flipper_Center/`). Si tu lances le script depuis un autre emplacement (ex: `~/hetic/Flipper_infra/`), tu peux forcer les chemins avec deux variables d'environnement :
+
+```bash
+FLIPPER_BACKEND_PATH=~/hetic/Flipper_back \
+FLIPPER_FRONTEND_PATH=~/hetic/Flipper_front \
+./scripts/setup.sh dev --yes
 ```
 
 ---

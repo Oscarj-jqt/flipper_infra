@@ -9,6 +9,12 @@ images:
   - name: ghcr.io/fouuuadi/flipper-backend
     newName: ghcr.io/fouuuadi/flipper-backend
     newTag: latest
-  - name: ghcr.io/fouuuadi/flipper-frontend
-    newName: ghcr.io/fouuuadi/flipper-frontend
+  - name: ghcr.io/fouuuadi/flipper-front-playfield
+    newName: ghcr.io/fouuuadi/flipper-front-playfield
+    newTag: latest
+  - name: ghcr.io/fouuuadi/flipper-front-backglass
+    newName: ghcr.io/fouuuadi/flipper-front-backglass
+    newTag: latest
+  - name: ghcr.io/fouuuadi/flipper-front-dmd
+    newName: ghcr.io/fouuuadi/flipper-front-dmd
     newTag: latest

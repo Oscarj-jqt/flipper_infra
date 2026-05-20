@@ -407,67 +407,77 @@ load_dev_images() {
   echo -e "  ${YELLOW}Sur WSL2 Windows : utilise /mnt/c/Users/toi/Flipper_back si besoin.${NC}"
   echo ""
 
-  # Auto-détection du backend
-  BACKEND_PATH=""
-  for candidate in \
-    "$PROJECT_ROOT/back" \
-    "$PROJECT_ROOT/backend" \
-    "$PROJECT_ROOT/../Flipper_back" \
-    "$PROJECT_ROOT/../flipper-back" \
-    "$PROJECT_ROOT/../flipper_back" \
-    "$PROJECT_ROOT/../backend"; do
-    if [[ -f "$candidate/Dockerfile" ]]; then
-      candidate="$(cd "$candidate" && pwd)"
-      if [[ "$AUTO_YES" == "true" ]]; then
-        log_info "Backend auto-détecté : $candidate"
-        BACKEND_PATH="$candidate"
-      else
-        echo -e "  Backend trouvé : ${GREEN}$candidate${NC}"
-        read -r -p "  Utiliser ce dossier ? [O/n] : " confirm
-        if [[ "$confirm" != "n" && "$confirm" != "N" ]]; then
+  # Auto-détection du backend (override possible via FLIPPER_BACKEND_PATH)
+  BACKEND_PATH="${FLIPPER_BACKEND_PATH:-}"
+  if [[ -n "$BACKEND_PATH" ]]; then
+    log_info "Backend (override env FLIPPER_BACKEND_PATH) : $BACKEND_PATH"
+  else
+    for candidate in \
+      "$PROJECT_ROOT/back" \
+      "$PROJECT_ROOT/backend" \
+      "$PROJECT_ROOT/../Flipper_back" \
+      "$PROJECT_ROOT/../flipper-back" \
+      "$PROJECT_ROOT/../flipper_back" \
+      "$PROJECT_ROOT/../backend"; do
+      if [[ -f "$candidate/Dockerfile" ]]; then
+        candidate="$(cd "$candidate" && pwd)"
+        if [[ "$AUTO_YES" == "true" ]]; then
+          log_info "Backend auto-détecté : $candidate"
           BACKEND_PATH="$candidate"
+        else
+          echo -e "  Backend trouvé : ${GREEN}$candidate${NC}"
+          read -r -p "  Utiliser ce dossier ? [O/n] : " confirm
+          if [[ "$confirm" != "n" && "$confirm" != "N" ]]; then
+            BACKEND_PATH="$candidate"
+          fi
         fi
+        break
       fi
-      break
-    fi
-  done
-  if [[ -z "$BACKEND_PATH" ]]; then
-    if [[ "$AUTO_YES" == "true" ]]; then
-      log_warn "Aucun backend auto-détecté — backend skippé."
-    else
-      read -r -p "  Chemin vers le repo backend  (laisser vide pour skipper) : " BACKEND_PATH
+    done
+    if [[ -z "$BACKEND_PATH" ]]; then
+      if [[ "$AUTO_YES" == "true" ]]; then
+        log_warn "Aucun backend auto-détecté — backend skippé. (override possible via FLIPPER_BACKEND_PATH)"
+      else
+        read -r -p "  Chemin vers le repo backend  (laisser vide pour skipper) : " BACKEND_PATH
+      fi
     fi
   fi
 
-  # Auto-détection du frontend
-  FRONTEND_PATH=""
-  for candidate in \
-    "$PROJECT_ROOT/front" \
-    "$PROJECT_ROOT/frontend" \
-    "$PROJECT_ROOT/../Flipper_front" \
-    "$PROJECT_ROOT/../flipper-front" \
-    "$PROJECT_ROOT/../flipper_front" \
-    "$PROJECT_ROOT/../frontend"; do
-    if [[ -f "$candidate/Dockerfile" ]]; then
-      candidate="$(cd "$candidate" && pwd)"
-      if [[ "$AUTO_YES" == "true" ]]; then
-        log_info "Frontend auto-détecté : $candidate"
-        FRONTEND_PATH="$candidate"
-      else
-        echo -e "  Frontend trouvé : ${GREEN}$candidate${NC}"
-        read -r -p "  Utiliser ce dossier ? [O/n] : " confirm
-        if [[ "$confirm" != "n" && "$confirm" != "N" ]]; then
+  # Auto-détection du frontend (override possible via FLIPPER_FRONTEND_PATH)
+  # Flipper_front : Dockerfile unique + ARG APP + nginx/{playfield,backglass,dmd}.conf
+  FRONTEND_PATH="${FLIPPER_FRONTEND_PATH:-}"
+  if [[ -n "$FRONTEND_PATH" ]]; then
+    log_info "Frontend (override env FLIPPER_FRONTEND_PATH) : $FRONTEND_PATH"
+  else
+    for candidate in \
+      "$PROJECT_ROOT/front" \
+      "$PROJECT_ROOT/frontend" \
+      "$PROJECT_ROOT/../Flipper_front" \
+      "$PROJECT_ROOT/../flipper-front" \
+      "$PROJECT_ROOT/../flipper_front" \
+      "$PROJECT_ROOT/../frontend"; do
+      # Critère : Dockerfile à la racine + au moins une des 3 confs nginx
+      if [[ -f "$candidate/Dockerfile" ]] && { [[ -f "$candidate/nginx/playfield.conf" ]] || [[ -f "$candidate/nginx/backglass.conf" ]] || [[ -f "$candidate/nginx/dmd.conf" ]]; }; then
+        candidate="$(cd "$candidate" && pwd)"
+        if [[ "$AUTO_YES" == "true" ]]; then
+          log_info "Frontend auto-détecté : $candidate (Dockerfile unique + ARG APP)"
           FRONTEND_PATH="$candidate"
+        else
+          echo -e "  Frontend trouvé : ${GREEN}$candidate${NC}"
+          read -r -p "  Utiliser ce dossier ? [O/n] : " confirm
+          if [[ "$confirm" != "n" && "$confirm" != "N" ]]; then
+            FRONTEND_PATH="$candidate"
+          fi
         fi
+        break
       fi
-      break
-    fi
-  done
-  if [[ -z "$FRONTEND_PATH" ]]; then
-    if [[ "$AUTO_YES" == "true" ]]; then
-      log_warn "Aucun frontend auto-détecté — frontend skippé."
-    else
-      read -r -p "  Chemin vers le repo frontend (laisser vide pour skipper) : " FRONTEND_PATH
+    done
+    if [[ -z "$FRONTEND_PATH" ]]; then
+      if [[ "$AUTO_YES" == "true" ]]; then
+        log_warn "Aucun frontend auto-détecté — frontends skippés. (override possible via FLIPPER_FRONTEND_PATH)"
+      else
+        read -r -p "  Chemin vers le repo frontend (laisser vide pour skipper) : " FRONTEND_PATH
+      fi
     fi
   fi
 
@@ -486,26 +496,36 @@ load_dev_images() {
     log_warn "Backend skippé — le pod backend restera en ErrImageNeverPull"
   fi
 
-  # Frontend
+  # Frontend : 3 builds avec le même Dockerfile + ARG APP différent
   if [[ -n "$FRONTEND_PATH" ]]; then
     if [[ ! -d "$FRONTEND_PATH" ]]; then
       log_warn "Dossier frontend introuvable : $FRONTEND_PATH — skippé"
     else
-      log_info "Build de l'image frontend..."
-      docker build -t flipper-frontend:dev "$FRONTEND_PATH"
-      log_info "Chargement de flipper-frontend:dev dans Kind..."
-      kind load docker-image flipper-frontend:dev --name flipper-local
-      log_success "Image frontend chargée"
+      for app in playfield backglass dmd; do
+        if [[ ! -f "$FRONTEND_PATH/nginx/$app.conf" ]]; then
+          log_warn "Conf nginx '$app.conf' absente dans $FRONTEND_PATH/nginx/ — '$app' skippé"
+          continue
+        fi
+        log_info "Build de l'image flipper-front-$app (ARG APP=$app)..."
+        docker build --build-arg "APP=$app" -t "flipper-front-$app:dev" "$FRONTEND_PATH"
+        log_info "Chargement de flipper-front-$app:dev dans Kind..."
+        kind load docker-image "flipper-front-$app:dev" --name flipper-local
+        log_success "Image flipper-front-$app chargée"
+      done
     fi
   else
-    log_warn "Frontend skippé — le pod frontend restera en ErrImageNeverPull"
+    log_warn "Frontend skippé — les pods frontend-* resteront en ErrImageNeverPull"
   fi
 
   # Restart des pods pour prendre les nouvelles images
   if [[ -n "$BACKEND_PATH" || -n "$FRONTEND_PATH" ]]; then
     log_info "Redémarrage des pods pour prendre les nouvelles images..."
-    [[ -n "$BACKEND_PATH" ]]  && kubectl rollout restart deployment/backend  -n flipper 2>/dev/null || true
-    [[ -n "$FRONTEND_PATH" ]] && kubectl rollout restart deployment/frontend -n flipper 2>/dev/null || true
+    [[ -n "$BACKEND_PATH" ]] && kubectl rollout restart deployment/backend -n flipper 2>/dev/null || true
+    if [[ -n "$FRONTEND_PATH" ]]; then
+      for app in playfield backglass dmd; do
+        kubectl rollout restart "deployment/frontend-$app" -n flipper 2>/dev/null || true
+      done
+    fi
   fi
 }
 
@@ -577,29 +597,58 @@ patch_gateway_nodeport() {
 
 # -----------------------------------------------------------------------------
 # Port-forward en arrière-plan (Mac / WSL2 / Linux)
+# 4 port-forwards :
+#   - 8080 → Gateway (API backend + phpMyAdmin)
+#   - 8081 → frontend-playfield-svc
+#   - 8082 → frontend-backglass-svc
+#   - 8083 → frontend-dmd-svc
 # -----------------------------------------------------------------------------
 setup_port_forward() {
-  log_step "Port-forward flipper-gateway-nginx → port 8080"
+  log_step "Port-forwards des services Flipper (8080, 8081, 8082, 8083)"
 
-  # Tuer uniquement un éventuel kubectl port-forward existant (jamais Docker Desktop)
-  pkill -f "kubectl port-forward svc/flipper-gateway-nginx" 2>/dev/null || true
+  # Tuer tous les anciens kubectl port-forward de Flipper (jamais Docker Desktop)
+  pkill -f "kubectl port-forward.*-n flipper" 2>/dev/null || true
   sleep 1
 
+  # 1. Gateway nginx → 8080 (backend API + phpMyAdmin via HTTPRoute)
   log_info "Attente que le pod flipper-gateway-nginx soit prêt..."
   kubectl wait --namespace flipper \
     --for=condition=ready pod \
     --selector=app.kubernetes.io/instance=flipper-gateway \
     --timeout=120s 2>/dev/null || true
 
-  nohup kubectl port-forward svc/flipper-gateway-nginx 8080:80 -n flipper > /tmp/flipper-pf.log 2>&1 &
+  log_info "Port-forward Gateway → localhost:8080..."
+  nohup kubectl port-forward svc/flipper-gateway-nginx 8080:80 -n flipper > /tmp/flipper-pf-gateway.log 2>&1 &
   disown
 
+  # 2. Les 3 fronts (chacun sur son port dédié)
+  for entry in playfield:8081 backglass:8082 dmd:8083; do
+    name="${entry%:*}"
+    port="${entry#*:}"
+
+    log_info "Attente que le pod frontend-$name soit prêt..."
+    kubectl wait --namespace flipper \
+      --for=condition=ready pod \
+      --selector="app=frontend-$name" \
+      --timeout=60s 2>/dev/null || log_warn "frontend-$name pas prêt — port-forward lancé quand même"
+
+    log_info "Port-forward frontend-$name → localhost:$port (service écoute sur 8080)..."
+    nohup kubectl port-forward "svc/frontend-$name-svc" "$port:8080" -n flipper > "/tmp/flipper-pf-$name.log" 2>&1 &
+    disown
+  done
+
   sleep 2
-  if lsof -ti :8080 -sTCP:LISTEN &>/dev/null 2>/dev/null || ss -tlnp 2>/dev/null | grep -q :8080; then
-    log_success "Port-forward actif sur le port 8080"
-  else
-    log_warn "Port-forward peut-être pas encore prêt — vérifie /tmp/flipper-pf.log si flipper.local:8080 ne répond pas"
-  fi
+
+  # Vérification finale : les 4 ports sont-ils en écoute ?
+  local all_ok=true
+  for port in 8080 8081 8082 8083; do
+    if lsof -ti :$port -sTCP:LISTEN &>/dev/null 2>/dev/null || ss -tlnp 2>/dev/null | grep -q ":$port "; then
+      log_success "Port-forward actif sur :$port"
+    else
+      log_warn "Port :$port pas encore en écoute — voir /tmp/flipper-pf-*.log"
+      all_ok=false
+    fi
+  done
 }
 
 # -----------------------------------------------------------------------------
@@ -628,10 +677,12 @@ check_status() {
 
   echo ""
   log_success "Stack Flipper démarrée en mode ${BOLD}${ENV}${NC}"
-  echo -e "  Frontend   : ${BOLD}http://localhost:8080${NC}"
+  echo -e "  Playfield  : ${BOLD}http://localhost:8081${NC}"
+  echo -e "  Backglass  : ${BOLD}http://localhost:8082${NC}"
+  echo -e "  DMD        : ${BOLD}http://localhost:8083${NC}"
   echo -e "  API        : ${BOLD}http://localhost:8080/api${NC}"
-  echo -e "  phpMyAdmin : ${BOLD}http://localhost:8080/phpmyadmin${NC}"
-  echo -e "  Logs pf    : ${BOLD}tail -f /tmp/flipper-pf.log${NC}"
+  echo -e "  phpMyAdmin : ${BOLD}http://localhost:8080/phpmyadmin/${NC}"
+  echo -e "  Logs pf    : ${BOLD}tail -f /tmp/flipper-pf-*.log${NC}"
   echo ""
 }
 

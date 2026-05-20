@@ -14,11 +14,37 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: frontend-service
+  name: frontend-playfield-svc
   namespace: flipper
 spec:
   selector:
-    app: frontend
+    app: frontend-playfield
+  ports:
+    - port: 8080
+      targetPort: 8080
+  type: ClusterIP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-backglass-svc
+  namespace: flipper
+spec:
+  selector:
+    app: frontend-backglass
+  ports:
+    - port: 8080
+      targetPort: 8080
+  type: ClusterIP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-dmd-svc
+  namespace: flipper
+spec:
+  selector:
+    app: frontend-dmd
   ports:
     - port: 8080
       targetPort: 8080
