@@ -313,6 +313,39 @@ setup_cluster() {
 }
 
 # -----------------------------------------------------------------------------
+# Configuration réseau (uniquement quand setup.sh tourne dans un container)
+# -----------------------------------------------------------------------------
+# Quand setup.sh tourne dans le container outillage (flipper-setup), kubectl
+# ne peut pas joindre l'API server du cluster Kind via 127.0.0.1 (qui pointe
+# vers le container, pas vers le host). On résout ça en :
+#   1. Attachant le container outillage au réseau Docker "kind" créé par Kind
+#   2. Utilisant le kubeconfig "internal" qui pointe vers le hostname du
+#      container control-plane (résolu via le DNS du réseau "kind")
+# -----------------------------------------------------------------------------
+configure_container_network() {
+  # Skip si on n'est pas dans un container Docker
+  if [[ ! -f /.dockerenv ]]; then
+    return
+  fi
+
+  log_step "Configuration réseau pour mode containerisé"
+
+  local self_name
+  self_name="$(hostname)"
+
+  log_info "Attache du container '$self_name' au réseau Docker 'kind'..."
+  docker network connect kind "$self_name" 2>/dev/null \
+    && log_success "Container attaché au réseau 'kind'" \
+    || log_info "Container déjà sur le réseau 'kind' (ou kind absent)"
+
+  log_info "Récupération du kubeconfig internal de Kind..."
+  mkdir -p "$HOME/.kube"
+  kind get kubeconfig --internal --name flipper-local > "$HOME/.kube/config"
+  chmod 600 "$HOME/.kube/config"
+  log_success "Kubeconfig configuré → kubectl peut parler au cluster"
+}
+
+# -----------------------------------------------------------------------------
 # Gateway API
 # -----------------------------------------------------------------------------
 setup_gateway() {
@@ -610,6 +643,14 @@ setup_port_forward() {
   pkill -f "kubectl port-forward.*-n flipper" 2>/dev/null || true
   sleep 1
 
+  # En mode containerisé, on bind sur 0.0.0.0 pour que les ports soient
+  # accessibles depuis le host via les ports publiés par docker-compose.
+  local pf_addr_args=()
+  if [[ -f /.dockerenv ]]; then
+    pf_addr_args=(--address 0.0.0.0)
+    log_info "Mode containerisé détecté → port-forwards bind sur 0.0.0.0"
+  fi
+
   # 1. Gateway nginx → 8080 (backend API + phpMyAdmin via HTTPRoute)
   log_info "Attente que le pod flipper-gateway-nginx soit prêt..."
   kubectl wait --namespace flipper \
@@ -618,7 +659,7 @@ setup_port_forward() {
     --timeout=120s 2>/dev/null || true
 
   log_info "Port-forward Gateway → localhost:8080..."
-  nohup kubectl port-forward svc/flipper-gateway-nginx 8080:80 -n flipper > /tmp/flipper-pf-gateway.log 2>&1 &
+  nohup kubectl port-forward "${pf_addr_args[@]}" svc/flipper-gateway-nginx 8080:80 -n flipper > /tmp/flipper-pf-gateway.log 2>&1 &
   disown
 
   # 2. Les 3 fronts (chacun sur son port dédié)
@@ -633,7 +674,7 @@ setup_port_forward() {
       --timeout=60s 2>/dev/null || log_warn "frontend-$name pas prêt — port-forward lancé quand même"
 
     log_info "Port-forward frontend-$name → localhost:$port (service écoute sur 8080)..."
-    nohup kubectl port-forward "svc/frontend-$name-svc" "$port:8080" -n flipper > "/tmp/flipper-pf-$name.log" 2>&1 &
+    nohup kubectl port-forward "${pf_addr_args[@]}" "svc/frontend-$name-svc" "$port:8080" -n flipper > "/tmp/flipper-pf-$name.log" 2>&1 &
     disown
   done
 
@@ -703,6 +744,7 @@ main() {
   detect_os
   install_prerequisites
   setup_cluster
+  configure_container_network
   setup_gateway
   setup_secret
   deploy_manifests
